@@ -1,0 +1,56 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -q project.zip -d work
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download models
+        run: |
+          mkdir -p work/app/src/main/assets
+          cd work/app/src/main/assets
+          curl -L --fail --retry 3 -o inswapper_128.onnx https://huggingface.co/spaces/juanelot/face-swap/resolve/main/inswapper_128.onnx
+          curl -L --fail --retry 3 -o buffalo_l.zip https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip
+          mkdir tmp
+          unzip -q buffalo_l.zip -d tmp
+          find tmp -name det_10g.onnx -exec mv {} . \;
+          find tmp -name w600k_r50.onnx -exec mv {} . \;
+          rm -rf tmp buffalo_l.zip
+          ls -la
+
+      - name: Extract emap
+        run: |
+          pip install onnx numpy
+          python work/extract_emap.py
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        working-directory: work
+        run: gradle assembleDebug --no-daemon
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: FaceSwap APK ${{ github.run_number }}
+          files: work/app/build/outputs/apk/debug/app-debug.apk
